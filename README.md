@@ -107,17 +107,6 @@ Example output:
 - Per-device state allocated with `devm_kzalloc` and attached with `i2c_set_clientdata`
 - sysfs attributes defined with `DEVICE_ATTR_RO` and grouped through `dev_groups`
 
-## Roadmap
-
-- [ ] Fix unit consistency (hPa vs Pa) in the sysfs output
-- [ ] Locking around shared buffer and `t_fine`
-- [ ] Short-read checks on I2C transfers
-- [ ] Put the sensor into sleep mode in `remove()`
-- [ ] Use `dev_*` logging instead of `pr_*`
-- [ ] Own Device Tree overlay (replace manual `new_device` binding)
-- [ ] Optional IIO version, compared against the in-tree `bmp280-core.c`
-- [ ] Package as a Buildroot kernel-module in an external tree
-
 ## References
 
 - Bosch BMP280 datasheet
