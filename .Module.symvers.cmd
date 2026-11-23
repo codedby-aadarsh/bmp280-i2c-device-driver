@@ -1,0 +1,1 @@
+savedcmd_/mnt/data/bmp280-i2c-driver/Module.symvers :=  scripts/mod/modpost -M -m -a      -o /mnt/data/bmp280-i2c-driver/Module.symvers -T /mnt/data/bmp280-i2c-driver/modules.order -i Module.symvers -e 

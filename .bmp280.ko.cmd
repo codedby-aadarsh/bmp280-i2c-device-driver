@@ -1,0 +1,1 @@
+savedcmd_/mnt/data/bmp280-i2c-driver/bmp280.ko := /mnt/data/buildroot/output/host/bin/aarch64-linux-ld -r -EL  -maarch64elf -z noexecstack --no-warn-rwx-segments --build-id=sha1  -T scripts/module.lds -o /mnt/data/bmp280-i2c-driver/bmp280.ko /mnt/data/bmp280-i2c-driver/bmp280.o /mnt/data/bmp280-i2c-driver/bmp280.mod.o /mnt/data/bmp280-i2c-driver/.module-common.o
