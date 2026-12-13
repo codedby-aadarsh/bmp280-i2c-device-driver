@@ -46,7 +46,7 @@ struct bmp280_data {
     u8 buffer[6];
 };
 
-/* convert the raw temperature data to a temp value */
+/* convert the raw temperature data to a temp value taken from the datasheet section 3.11.3 */
 static BMP280_S32_t bmp280_compensate_T_int32(struct bmp280_data *data, BMP280_S32_t adc_T) {
     BMP280_S32_t var1, var2, T;
 
@@ -62,7 +62,7 @@ static BMP280_S32_t bmp280_compensate_T_int32(struct bmp280_data *data, BMP280_S
     return T;
 }
 
-/* convert the raw data to the pressure */
+/* convert the raw data to the pressure taken from the datasheet section 3.11.3 */
 static BMP280_U32_t bmp280_compensate_P_int64(struct bmp280_data *data,BMP280_S32_t adc_P) {
     BMP280_S64_t var1, var2, p;
 
@@ -120,7 +120,7 @@ static ssize_t temperature_show(struct device *dev,struct device_attribute *attr
 
     BMP280_S32_t final_temp = bmp280_compensate_T_int32(data,raw_temp_value);
 
-    return sysfs_emit(buf,"%u.%2u\n",final_temp/100,final_temp%100);
+    return sysfs_emit(buf,"%u.%02u\n",final_temp/100,final_temp%100);
 }
 
 /* give the pressuer in the hpa */
@@ -130,8 +130,10 @@ static ssize_t pressure_show(struct device *dev,struct device_attribute *attr, c
     BMP280_S32_t raw_pressure_value = get_bmp280_pressure(data);
 
     BMP280_S32_t final_press = bmp280_compensate_P_int64(data,raw_pressure_value);
+    u32 hpa_int = final_press / 25600;
+	u32 hpa_frac = ((final_press % 25600) * 100) / 25600;
 
-    return sysfs_emit(buf,"%u.%02u\n",final_press/25600,final_press%25600);
+	return sysfs_emit(buf, "%u.%02u\n", hpa_int, hpa_frac);
 }
 /**
  * Bmp280 sensor initialisation process:
@@ -216,9 +218,10 @@ static int my_bmp280_probe(struct i2c_client *client)
     pr_info("bmp280_driver:Temp raw data read: %u\n",temp); 
 
     u32 temp_c = bmp280_compensate_T_int32(data,temp);
-    u32 press_c = bmp280_compensate_P_int64(data,press);
-    pr_info("bmp280_driver:curr_temp : %u.%02u in Celcius\n",temp_c/100,temp%100); 
-    pr_info("bmp280_driver:curr_pressure: %u.%03u in hpa\n",press_c/25600,press_c%25600); 
+    u32 press_c = bmp280_compensate_P_int64(data,press)/25600;
+    u32 press_frac =((bmp280_compensate_P_int64(data,press)%25600)*100)/25600;
+    pr_info("bmp280_driver:curr_temp : %u.%02u in Celcius\n",temp_c/100,temp_c%100); 
+    pr_info("bmp280_driver:curr_pressure: %u.%02u in hpa\n",press_c,press_frac); 
     pr_info("bmp280_driver:Driver initialized sucessfully\n"); 
     return 0;
 }
