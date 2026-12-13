@@ -85,18 +85,35 @@ echo 0x76 > /sys/bus/i2c/devices/i2c-1/delete_device
 rmmod my_bmp280
 ```
 
-## Reading values
-
-```
-cat /sys/bus/i2c/devices/1-0076/temperature
-cat /sys/bus/i2c/devices/1-0076/pressure
-```
-
-Example output:
-
-```
-<temperature value>
-<pressure value>
+## Reading values & logs
+```bash 
+# echo my-bmp280 0x76 > /sys/bus/i2c/devices/i2c-1/new_device
+[ 1888.349201] i2c i2c-1: new_device: Instantiated device my-bmp280 at 0x76
+# insmod bmp280.ko 
+[ 1893.287504] bmp280_driver: Chip id: 0x58 is valid
+[ 1893.295150] bmp280_driver: Reset status sucessfull
+[ 1893.295461] bmp280_driver: Configured the standby time and iir coefficient sucessfully
+[ 1893.308512] bmp280_driver: Configured the control register sucessfully
+[ 1894.339412] bmp280_driver:Press raw data read: 419719
+[ 1894.344499] bmp280_driver:Temp raw data read: 510976
+[ 1894.349511] bmp280_driver:curr_temp : 20.76 in Celcius
+[ 1894.354673] bmp280_driver:curr_pressure: 992.6628 in hpa
+[ 1894.360028] bmp280_driver:Driver initialized sucessfully
+# cat /sys/bus/i2c/devices/1-0076/temperature 
+20.90
+# cat /sys/bus/i2c/devices/1-0076/pressure 
+992.7506
+# cat /sys/bus/i2c/devices/1-0076/temperature 
+25.50
+# cat /sys/bus/i2c/devices/1-0076/pressure 
+993.2858
+# cat /sys/bus/i2c/devices/1-0076/temperature 
+23.90
+# cat /sys/bus/i2c/devices/1-0076/pressure 
+992.14937
+# echo 0x76 > /sys/bus/i2c/devices/i2c-1/delete_device
+[ 1958.968888] i2c i2c-1: delete_device: Deleting device my-bmp280 at 0x76
+[ 1958.978996] Calling the bmp280 driver remove sucessful
 ```
 
 ## Driver details

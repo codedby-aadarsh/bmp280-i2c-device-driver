@@ -10,6 +10,12 @@ MODULE_AUTHOR("Aadarsh Mandal");
 MODULE_DESCRIPTION("A simple bmp280 i2c device driver");
 MODULE_VERSION("0.1");
 
+#define ID_REG          0xD0
+#define RESET_REG       0xE0
+#define CTRL_MEAS_REG   0xF4
+#define CONFIG_REG      0xF5
+#define CALIB_REG       0x88
+
 typedef s32 BMP280_S32_t;
 typedef u32 BMP280_U32_t;
 typedef s64 BMP280_S64_t;
@@ -46,12 +52,12 @@ static BMP280_S32_t bmp280_compensate_T_int32(struct bmp280_data *data, BMP280_S
 
     // Fixed en-dashes (–) to standard ASCII hyphens (-)
     var1 = ((((adc_T >> 3) - ((BMP280_S32_t)data->dev_calib.fields.dig_T1 << 1))) * ((BMP280_S32_t)data->dev_calib.fields.dig_T2)) >> 11;
-    
+
     var2 = (((((adc_T >> 4) - ((BMP280_S32_t)data->dev_calib.fields.dig_T1)) * ((adc_T >> 4) - ((BMP280_S32_t)data->dev_calib.fields.dig_T1))) >> 12) * 
             ((BMP280_S32_t)data->dev_calib.fields.dig_T3)) >> 14;
-    
+
     data->t_fine = var1 + var2;
-    
+
     T = (data->t_fine * 5 + 128) >> 8;
     return T;
 }
@@ -106,28 +112,29 @@ static BMP280_S32_t get_bmp280_pressure(struct bmp280_data *data){
     return ((u32)data->buffer[0]<<12)|((u32)data->buffer[1]<<4)|((u32)data->buffer[2]>>4);
 }
 
+/* give  the temperature in celcius*/
 static ssize_t temperature_show(struct device *dev,struct device_attribute *attr, char* buf){
     struct bmp280_data *data = dev_get_drvdata(dev);
 
-    BMP280_S32_t raw_temp_value = get_bmp280_tempertaure(data);
+    BMP280_S32_t raw_temp_value = get_bmp280_tempertaure(data); 
 
-    BMP280_S32_t final_temp = bmp280_compensate_T_int32(data,raw_temp_value)/100;
+    BMP280_S32_t final_temp = bmp280_compensate_T_int32(data,raw_temp_value);
 
-    return sysfs_emit(buf,"Tempeature in C :%d\n",final_temp);
+    return sysfs_emit(buf,"%u.%2u\n",final_temp/100,final_temp%100);
 }
 
+/* give the pressuer in the hpa */
 static ssize_t pressure_show(struct device *dev,struct device_attribute *attr, char* buf){
     struct bmp280_data *data = dev_get_drvdata(dev);
 
-    BMP280_S32_t raw_pressure_value = get_bmp280_tempertaure(data);
+    BMP280_S32_t raw_pressure_value = get_bmp280_pressure(data);
 
-    BMP280_S32_t final_press = bmp280_compensate_P_int64(data,raw_pressure_value)/25600;
+    BMP280_S32_t final_press = bmp280_compensate_P_int64(data,raw_pressure_value);
 
-    return sysfs_emit(buf,"Pressure in Pa :%d\n",final_press);
+    return sysfs_emit(buf,"%u.%02u\n",final_press/25600,final_press%25600);
 }
-
 /**
- * Bmp280 sensor initlisation process:
+ * Bmp280 sensor initialisation process:
  * 1. Read the chip id and verify.
  * 2. Reset the chip before configuring.
  * 3. Configure control register (0xF4).
@@ -136,19 +143,10 @@ static ssize_t pressure_show(struct device *dev,struct device_attribute *attr, c
  * 6. Reading the calibration values.
  */
 static int bmp280_hw_init(struct bmp280_data* data){
-    int ret = 0; 
     struct i2c_client *client = data->client;
-
-    /**
-     * 1. reads chip_id, negative value indicates disconnected bus,
-     * or error
-     */
-    ret = i2c_smbus_read_byte_data(client, 0xD0);
+    int ret = i2c_smbus_read_byte_data(client, ID_REG);
     if (ret < 0)
-    {
-        pr_err("bmp280_driver: Failed to read from I2C bus! Error code: %d\n", ret);
         return ret;
-    }
     else if (ret != 0x58)
     {
         pr_info("bmp2780_driver: Found, but the chip id is 0x%2x is invalid\n", ret);
@@ -156,17 +154,20 @@ static int bmp280_hw_init(struct bmp280_data* data){
     }
     pr_info("bmp280_driver: Chip id: 0x%2x is valid\n", ret);
 
-    /**
-     * 2. Reset the chip
-     */
-    ret = i2c_smbus_write_byte_data(client, 0xE0, 0xB6);
+    ret = i2c_smbus_write_byte_data(client, RESET_REG, 0xB6);
     usleep_range(2000, 3000);
     if (ret < 0)
-    {
-        pr_err("bmp280_driver: Failed to reset from I2C bus! Error code: %d\n", ret);
         return ret;
-    }
     pr_info("bmp280_driver: Reset status sucessfull");
+
+    /**
+     * Selecting the standby period = 0.5ms for the normal mode, and also setting
+     * the IIR filter coefficinet value=16,
+     */
+    ret = i2c_smbus_write_byte_data(client, CONFIG_REG, 0x10);
+    if (ret < 0)
+        return ret;
+    pr_info("bmp280_driver: Configured the standby time and iir coefficient sucessfully\n");
 
     /**
      * configuring the control register to choose
@@ -177,65 +178,16 @@ static int bmp280_hw_init(struct bmp280_data* data){
      * so the hex value for this register we have to enter will
      * be 0x57.
      * */
-    ret = i2c_smbus_write_byte_data(client, 0xF4, 0x57);
+    ret = i2c_smbus_write_byte_data(client, CTRL_MEAS_REG, 0x57);
     if (ret < 0)
-    {
-        pr_info("bmp280_driver: Failed to configure from I2C bus !Error code: %d\n", ret);
         return ret;
-    }
     pr_info("bmp280_driver: Configured the control register sucessfully\n");
 
-    /**
-     * Selecting the standby period = 0.5ms for the normal mode, and also setting
-     * the IIR filter coefficinet value=16,
-     */
-    ret = i2c_smbus_write_byte_data(client, 0xF5, 0x10);
-    if (ret < 0)
-    {
-        pr_info("bmp280_driver: Failed to configure from I2C bus !Error code: %d\n", ret);
-        return ret;
-    }
-    pr_info("bmp280_driver: Configured the standby time and iir coefficient sucessfully\n");
-
-    pr_info("bmp280_driver: Performing the last check up before commencing the initialisation successful, by reading the configure register values\n"); 
-    ret = i2c_smbus_read_byte_data(client,0xF4);
-    if (ret < 0)
-    {
-        pr_err("bmp280_driver: Failed to read from I2C bus! Error code: %d\n", ret);
-        return ret;
-    }
-    if(ret!=0x57){
-        pr_err("bmp280_driver: control register value 0x%02x is invalid", ret);
-        return -EINVAL;
-    }
-    pr_info("bmp280_driver:Control register read value 0x%02x is valid\n",ret); 
-    
-    ret = i2c_smbus_read_byte_data(client,0xF5);
-    if (ret < 0)
-    {
-        pr_err("bmp280_driver: Failed to read from I2C bus! Error code: %d\n", ret);
-        return ret;
-    }
-    if(ret!=0x10){
-        pr_err("bmp280_driver:Config register value 0x%02x is invalid", ret);
-        return -EINVAL;
-    }
-    pr_info("bmp280_driver:Config register read value 0x%02x is valid\n",ret); 
-
-    /* Reading the calibration values, updating the data structure*/
-    ret = i2c_smbus_read_i2c_block_data(client,0x88,sizeof(Bmp_280_calib),data->dev_calib.calib_buf);
-    if (ret < 0)
-    {
-        pr_err("bmp280_driver: Failed to read from I2C bus! Error code: %d\n", ret);
-        return ret;
-    }
     return 0;
 }
 
 static int my_bmp280_probe(struct i2c_client *client)
 {
-    int ret;
-    pr_info("Using bmp280 driver probing\n");
     struct bmp280_data* data = devm_kzalloc(&client->dev,sizeof(struct bmp280_data),GFP_KERNEL);
     if(!data)
         return -ENOMEM;
@@ -244,25 +196,29 @@ static int my_bmp280_probe(struct i2c_client *client)
 
     /* stores our private data structure in device client data*/
     i2c_set_clientdata(client,data);
-    
-    /**
-     * Initialising the bmp280 sensor module
-     */
-    ret = bmp280_hw_init(data);
+
+    int ret = bmp280_hw_init(data);
     if (ret < 0) {
         pr_err("bmp280_driver: Hardware initialization failed: %d\n", ret);
         return ret;
     }
-    BMP280_S32_t temp = get_bmp280_tempertaure(data);
+    msleep(1000);
+    /* reading the calibartion values, update the data struct */
+    ret = i2c_smbus_read_i2c_block_data(client,CALIB_REG,sizeof(Bmp_280_calib),data->dev_calib.calib_buf);
+    if (ret < 0)
+    {
+        pr_err("bmp280_driver: Failed to read from I2C bus! Error code: %d\n", ret);
+        return ret;
+    }
+    u32 temp = get_bmp280_tempertaure(data);
+    u32 press  = get_bmp280_pressure(data);
+    pr_info("bmp280_driver:Press raw data read: %u\n",press);
+    pr_info("bmp280_driver:Temp raw data read: %u\n",temp); 
 
-    BMP280_S32_t press  = get_bmp280_pressure(data);
-    
-    pr_info("bmp280_driver:Press raw data read: %d\n",press);
-    
-    pr_info("bmp280_driver:Temp raw data read: %d\n",temp); 
-    
-    pr_info("bmp280_driver:curr_temp : %d curr_press : %d\n",bmp280_compensate_T_int32(data,temp),bmp280_compensate_P_int64(data,press)); 
-    
+    u32 temp_c = bmp280_compensate_T_int32(data,temp);
+    u32 press_c = bmp280_compensate_P_int64(data,press);
+    pr_info("bmp280_driver:curr_temp : %u.%02u in Celcius\n",temp_c/100,temp%100); 
+    pr_info("bmp280_driver:curr_pressure: %u.%03u in hpa\n",press_c/25600,press_c%25600); 
     pr_info("bmp280_driver:Driver initialized sucessfully\n"); 
     return 0;
 }
@@ -270,23 +226,14 @@ static int my_bmp280_probe(struct i2c_client *client)
 /* This should put the sensor in the sleep mode */
 static void my_bmp280_remove(struct i2c_client *client)
 {
+    i2c_smbus_write_byte_data(client, RESET_REG, 0xB6);
+    usleep_range(2000, 3000);
     pr_info("Calling the bmp280 driver remove sucessful\n");
-
 }
-/**
- * The device tree match table,
- * In this table you write the comptabile string which must be match
- * against the string written in the .dts file.
- */
+
 static const struct of_device_id bmp280_of_match[] = {
     {.compatible = "custom,my-bmp280"},
     {}};
-
-/**
- * This part here helps with the auto loading of the driver, when the linux
- * finds hardware which matches the string with the compatible you pass in
- * the id table it knows to loads the driver for that device.
- */
 MODULE_DEVICE_TABLE(of, bmp280_of_match);
 
 static const struct i2c_device_id bmp280_i2c_id[] = {
@@ -294,13 +241,6 @@ static const struct i2c_device_id bmp280_i2c_id[] = {
     {}};
 MODULE_DEVICE_TABLE(i2c, bmp280_i2c_id);
 
-/**
- * By calling this it creates structuer of type device_attribute with 
- * respective names dev_attr_<name>.
- * where this creates a read only type, with the name of the attribute
- * in 0444 mode i.e read only type, and the <name>_show to read the value
- * and <name>_store to store the value
- * */
 static DEVICE_ATTR_RO(temperature);
 static DEVICE_ATTR_RO(pressure);
 
